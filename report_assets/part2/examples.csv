@@ -1,0 +1,3 @@
+case,scene,image_a,image_b,matches,correct
+Success,v_graffiti,1,2,243,241
+Failure,v_graffiti,1,6,5,0

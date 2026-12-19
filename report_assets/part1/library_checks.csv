@@ -1,0 +1,9 @@
+operation,reference,max_abs_error
+"Gaussian filter, sigma=0.6",cv2.GaussianBlur,2.5579538487363607e-13
+"Downsample x2, sigma=0.6",cv2.GaussianBlur + [::2],2.5579538487363607e-13
+"Gaussian filter, sigma=1.0",cv2.GaussianBlur,1.7053025658242404e-13
+"Downsample x2, sigma=1.0",cv2.GaussianBlur + [::2],1.7053025658242404e-13
+"Gaussian filter, sigma=2.0",cv2.GaussianBlur,1.4210854715202004e-13
+"Downsample x2, sigma=2.0",cv2.GaussianBlur + [::2],1.4210854715202004e-13
+Nearest upsample x2,cv2.resize (nearest),0.0
+Bilinear upsample x2,scipy.ndimage.map_coordinates (order 1),0.0

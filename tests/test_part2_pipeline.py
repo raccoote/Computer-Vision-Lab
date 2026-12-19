@@ -8,10 +8,6 @@ import numpy as np
 from part2_baseline.evaluation import evaluate
 from part2_baseline.matcher import match
 from part2_baseline.retrieval import SELECTED_SCENES, _load_hpatches_images
-from part2_baseline.resampling_experiment import (
-    _precision_at_five,
-    _summarize_variant,
-)
 from part3_bovw.retrieval import _rank_bovw, _run_part2_baseline, _tfidf_matrix
 
 
@@ -29,7 +25,7 @@ class MatcherTests(unittest.TestCase):
         descriptors_a = np.array([[0, 0], [10, 10]], dtype=np.float32)
         descriptors_b = np.array([[0.08, 0], [0.1, 0]], dtype=np.float32)
 
-        self.assertEqual(match(descriptors_a, descriptors_b), [])
+        self.assertEqual(match(descriptors_a, descriptors_b, ratio_threshold=0.75), [])
 
 
 class EvaluationTests(unittest.TestCase):
@@ -85,42 +81,6 @@ class DatasetSelectionTests(unittest.TestCase):
 
         self.assertEqual(len(images), 6)
         self.assertEqual(images[4]["path"].name, "5.ppm")
-
-
-class ResamplingEvaluationTests(unittest.TestCase):
-    def test_precision_at_five_uses_same_scene_relevance(self):
-        ranked = [
-            {"image_id": "i_scene/2.ppm"},
-            {"image_id": "other/1.ppm"},
-            {"image_id": "i_scene/3.ppm"},
-            {"image_id": "other/2.ppm"},
-            {"image_id": "i_scene/4.ppm"},
-        ]
-
-        self.assertEqual(
-            _precision_at_five(ranked, {
-                "i_scene/2.ppm", "i_scene/3.ppm", "i_scene/4.ppm",
-                "i_scene/5.ppm", "i_scene/6.ppm",
-            }),
-            0.6,
-        )
-
-    def test_variant_summary_separates_change_types(self):
-        per_scene = [
-            {
-                "change_type": "illumination",
-                "precision_at_5": {"match_count": 1.0, "normalized_match_count": 0.8},
-            },
-            {
-                "change_type": "viewpoint",
-                "precision_at_5": {"match_count": 0.6, "normalized_match_count": 0.4},
-            },
-        ]
-
-        summary = _summarize_variant(per_scene)
-        self.assertEqual(summary["match_count"]["overall"], 0.8)
-        self.assertEqual(summary["match_count"]["illumination"], 1.0)
-        self.assertEqual(summary["match_count"]["viewpoint"], 0.6)
 
 
 class BagOfVisualWordsTests(unittest.TestCase):

@@ -17,7 +17,8 @@ from part2_baseline.retrieval import SELECTED_SCENES, _load_hpatches_images
 DEFAULT_VOCABULARY_SIZES = (32, 64, 128, 256, 512)
 
 
-def _fit_vocabulary(descriptor_sets, vocabulary_size, max_training_descriptors, seed):
+def _fit_vocabulary(descriptor_sets, vocabulary_size, max_training_descriptors, seed,
+                    iterations=100):
     cv2 = _get_cv2()
     nonempty = [items for items in descriptor_sets if len(items)]
     if not nonempty:
@@ -34,7 +35,7 @@ def _fit_vocabulary(descriptor_sets, vocabulary_size, max_training_descriptors, 
         descriptors = descriptors[selected]
 
     cv2.setRNGSeed(int(seed))
-    criteria = (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 100, 0.1)
+    criteria = (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, iterations, 0.1)
     _, _, centers = cv2.kmeans(
         np.ascontiguousarray(descriptors),
         vocabulary_size,
