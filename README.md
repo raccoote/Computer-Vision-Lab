@@ -42,6 +42,110 @@ Interpolation
 Difference: 2.72 dB
 Bilinear interpolation achieves better reconstruction quality for this image!
 
+Part 1: Filtering and Resampling — Detailed Report
+--------------------------------------------------
+
+### Implementation
+
+The Gaussian kernel is constructed directly from the two-dimensional Gaussian
+formula, then normalized so its coefficients sum to one:
+
+$$
+G(x,y)=\frac{1}{2\pi\sigma^2}\exp\left(-\frac{x^2+y^2}{2\sigma^2}\right),
+\qquad \sum_{x,y}G(x,y)=1.
+$$
+
+The implementation chooses an odd support of
+`2 * ceil(3 * sigma) + 1` when no kernel size is supplied. It applies the
+hand-built kernel separately to each RGB channel using SciPy's 2D convolution
+and symmetric boundary handling. The convolution routine is a library
+operation; the kernel itself is constructed by this project.
+
+For factor-two downsampling, the filtered image is sampled at every second
+pixel in both dimensions. The comparison path uses the same subsampling without
+the Gaussian prefilter. For factor-two upsampling, nearest-neighbour copies
+each source value into a 2-by-2 block; bilinear interpolation computes the new
+samples by linear weighting of adjacent pixels. Both interpolation methods are
+implemented directly in the project rather than calling a resize function.
+
+### Aliasing and Sigma
+
+The existing [cat comparison](part1_image_processing/results/aliasing_cat.png)
+shows the effect on fine whiskers and fabric: direct subsampling makes thin
+details less stable, while prefiltering softens them before they are sampled.
+The [circle-pattern comparison](part1_image_processing/results/aliasing_circle.png)
+shows the effect more strongly: unfiltered sampling creates false rings and
+Moiré-like structure. Gaussian filtering reduces those false patterns, at the
+cost of smoothing real edges as well.
+
+To measure the sigma trade-off, I used the 512-by-512 grayscale image
+`data/images/circle.png`, downsampled by two. I swept sigma from 0 to 5 pixels
+in 0.1-pixel steps. As a reference, I formed an ideal low-pass result by
+cropping the centered Fourier spectrum to the frequencies that fit the smaller
+image, then inverse-transforming it. The plotted error is the RMS pixel error
+between the project's Gaussian-filter-then-subsample result and that ideal
+reference; lower is better.
+
+![RMS error versus Gaussian sigma for factor-two downsampling](part1_image_processing/results/sigma_tradeoff_circle.png)
+
+| Prefilter sigma | RMS error vs. ideal (8-bit levels) | Change from no prefilter |
+| ---: | ---: | ---: |
+| 0.0 (no filter) | 63.70 | baseline |
+| 0.9 (best tested) | 29.51 | 53.7% lower |
+| 4.0 | 31.40 | 50.7% lower |
+
+The curve is U-shaped. With no filter, high frequencies that the half-size
+grid cannot represent fold into lower frequencies and appear as aliasing. A
+moderate blur suppresses those frequencies; sigma 0.9 gave the lowest error
+among the tested values. A much stronger blur still suppresses aliasing but
+also removes detail, so its error rises slightly above the minimum. The sigma
+that performs best depends on image content and the downsampling factor; 0.9
+is the best tested value for this particular circle pattern, not a universal
+constant.
+
+### Upsampling Quality
+
+I used `data/images/chess.png` (1365 by 2048 RGB pixels), applied the project's
+Gaussian-prefiltered factor-two downsampler with sigma 1.0, and reconstructed
+the reduced image with each interpolation method. Since the source height is
+odd, slicing every second row produces a 683-by-1024 reduced image. Each
+reconstruction was cropped back to the original dimensions before comparison.
+Quality is measured with PSNR over all RGB pixel values:
+
+$$\mathrm{PSNR}=10\log_{10}\left(\frac{255^2}{\mathrm{MSE}}\right).$$
+
+![Nearest-neighbour and bilinear chess reconstructions with absolute-error maps](part1_image_processing/results/interpolation_chess_current.png)
+
+| Reconstruction method | PSNR | Difference from nearest-neighbour |
+| --- | ---: | ---: |
+| Nearest-neighbour | 15.76 dB | baseline |
+| Bilinear | 18.87 dB | +3.11 dB |
+
+Bilinear performs better on this image by 3.11 dB. It blends neighboring
+samples, so the reconstructed checker edges are less blocky and the average
+pixel error is lower. Nearest-neighbour preserves the original sample values
+exactly but creates larger constant blocks; that can be useful when sharp
+pixel-art boundaries matter, but it is less accurate here under PSNR.
+
+The original short report above is preserved as written. Its 2.72 dB summary
+and original interpolation figure predate this recomputation; the current
+implementation gives 15.76 dB versus 18.87 dB, a 3.11 dB difference. The new
+figure is separately named so the original result file is not overwritten.
+
+### Reproduction
+
+Regenerate the sigma graph and the current interpolation/error-map figure with:
+
+```bash
+python -m part1_image_processing.report_figures
+```
+
+The figure-generation code calls the project's own Gaussian and resampling
+functions. The ideal Fourier low-pass is used only as a measurement reference
+for the sigma sweep, not as the submitted downsampling implementation. The
+notebook references are [images_filtering.ipynb](notebooks/images_filtering.ipynb)
+and [lab__resampling_corners.ipynb](notebooks/lab__resampling_corners.ipynb).
+
 Part 2: Baseline Matching and Retrieval
 ---------------------------------------
 
@@ -189,8 +293,6 @@ values are averages over 30 reference queries, not just the visual example.
 
 The resampling command and machine-readable per-query measurements are:
 
-The resampling command and machine-readable measurements are:
-
 ```bash
 python -m part2_baseline.resampling_experiment \
   data/hpatches/hpatches-sequences-release \
@@ -214,3 +316,99 @@ precision@5 is averaged over 30 scenes, but still uses only image `1.ppm` from
 each scene as the transformed query. The visual panel shows one example, so
 individual appearance changes should not be treated as representative of every
 scene.
+
+Part 3: Image Retrieval with a Bag of Visual Words
+-------------------------------------------------
+
+### Implementation
+
+Track C reuses the same 30 selected HPatches scenes, 180 images, SIFT detector,
+and five-relevant-images-per-query evaluation as Part 2. Instead of matching
+every image pair, it learns visual vocabularies with OpenCV k-means++ from a
+deterministic sample of up to 50,000 SIFT descriptors. Vocabulary sizes are
+32, 64, 128, 256, and 512 words.
+
+Each image is represented by a term-frequency histogram of its nearest visual
+words. The inverse-document-frequency weight is
+
+$$\operatorname{idf}(w)=\log\frac{N+1}{\operatorname{df}(w)+1}+1,$$
+
+where $N$ is the image count and $\operatorname{df}(w)$ is the number of images
+containing word $w$. L2-normalized TF-IDF vectors are ranked by cosine
+similarity, computed as a dot product. The query image is excluded from its
+ranked candidates, and ties are resolved by image ID.
+
+### Retrieval Results
+
+Precision@5 is the average fraction of the five same-scene images found in the
+first five results. Mean average precision (mAP) and top-1 accuracy are also
+reported. The Part 2 baseline uses the mutual ratio-test matcher and match
+count. Its match count is symmetric, so the benchmark computes each unordered
+pair once and reuses the score for both query directions. Feature extraction is
+shared and timed separately from retrieval.
+
+| Method | Vocabulary | Precision@5 | mAP | Top-1 | Retrieval time (s) | Speedup vs. Part 2 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Part 2 pairwise matching | - | 0.970 | 0.979 | 1.000 | 76.96 | 1.0x |
+| TF-IDF BoVW | 32 | 0.672 | 0.733 | 0.922 | 0.97 | 79.4x |
+| TF-IDF BoVW | 64 | 0.734 | 0.795 | 0.944 | 1.66 | 46.4x |
+| TF-IDF BoVW | 128 | 0.791 | 0.849 | 0.978 | 3.01 | 25.6x |
+| TF-IDF BoVW | 256 | 0.834 | 0.887 | 0.978 | 5.74 | 13.4x |
+| TF-IDF BoVW | 512 | 0.877 | 0.915 | 0.972 | 8.21 | 9.4x |
+
+The 512-word model is the strongest BoVW setting in this sweep, but remains
+below Part 2 by 0.093 Precision@5 and 0.064 mAP. It is about 9.4 times faster
+for retrieval-stage work. Precision@5 improves with vocabulary size for both
+change types, though illumination queries remain more difficult: at 512 words,
+illumination Precision@5 is 0.818 versus 0.936 for viewpoint queries. Part 2
+reaches 0.993 and 0.947 respectively.
+
+The charts below show the accuracy/runtime trade-off, separate mAP and
+Precision@5 curves, performance by change type, quality across rank cutoffs,
+and retrieval-stage speedup:
+
+![Accuracy and computation time for Part 2 and BoVW](part3_bovw/results/figures/accuracy_and_computation.png)
+
+![Precision@5 and mAP as vocabulary size changes](part3_bovw/results/figures/accuracy_by_vocabulary.png)
+
+![Precision@5 for illumination and viewpoint queries](part3_bovw/results/figures/precision_by_change_type.png)
+
+![Precision and recall across the first 20 ranks](part3_bovw/results/figures/ranking_quality_by_k.png)
+
+![BoVW retrieval speedup over Part 2](part3_bovw/results/figures/bovw_speedup.png)
+
+The contact sheet uses actual HPatches images. Green frames mark same-scene
+relevant results, red frames mark distractors, and gold marks each query. It
+shows both the best and hardest top-five example at vocabulary size 512.
+
+![Best and hardest actual HPatches retrieval examples](part3_bovw/results/figures/retrieval_examples.png)
+
+SIFT extraction took 16.42 seconds in the recorded run and is shared setup.
+Including it once, the 512-word BoVW run took about 24.63 seconds end to end.
+The timings are a single local CPU measurement, not hardware-independent
+claims. These scores describe the selected 30-scene subset, not the full
+HPatches benchmark.
+
+### Reproduction
+
+With dependencies installed and HPatches extracted under `data/hpatches`:
+
+```bash
+python -m part3_bovw.retrieval \
+  data/hpatches/hpatches-sequences-release \
+  --vocabulary-sizes 32 64 128 256 512 \
+  --max-features 500 \
+  --ratio 0.75 \
+  --output part3_bovw/results/bovw_retrieval.json
+
+python -m part3_bovw.report_figures \
+  --results part3_bovw/results/bovw_retrieval.json \
+  --dataset-root data/hpatches
+```
+
+The full per-query rankings and timing breakdown are in
+[`part3_bovw/results/bovw_retrieval.json`](part3_bovw/results/bovw_retrieval.json).
+The implementation is in `part3_bovw/retrieval.py`; figure generation is in
+`part3_bovw/report_figures.py`. An inverted file, top-result match reranking,
+and VLAD are possible follow-up experiments and are not included in the
+reported benchmark.

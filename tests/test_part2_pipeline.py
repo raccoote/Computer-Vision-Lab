@@ -1,6 +1,7 @@
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 import numpy as np
 
@@ -11,6 +12,7 @@ from part2_baseline.resampling_experiment import (
     _precision_at_five,
     _summarize_variant,
 )
+from part3_bovw.retrieval import _rank_bovw, _run_part2_baseline, _tfidf_matrix
 
 
 class MatcherTests(unittest.TestCase):
@@ -119,6 +121,47 @@ class ResamplingEvaluationTests(unittest.TestCase):
         self.assertEqual(summary["match_count"]["overall"], 0.8)
         self.assertEqual(summary["match_count"]["illumination"], 1.0)
         self.assertEqual(summary["match_count"]["viewpoint"], 0.6)
+
+
+class BagOfVisualWordsTests(unittest.TestCase):
+    def test_tfidf_rows_are_unit_normalized_and_empty_images_stay_zero(self):
+        descriptors = [
+            np.array([[0.0, 0.0], [0.1, 0.0]], dtype=np.float32),
+            np.array([[10.0, 10.0]], dtype=np.float32),
+            np.empty((0, 2), dtype=np.float32),
+        ]
+        centers = np.array([[0.0, 0.0], [10.0, 10.0]], dtype=np.float32)
+
+        vectors = _tfidf_matrix(descriptors, centers)
+
+        np.testing.assert_allclose(np.linalg.norm(vectors[:2], axis=1), 1.0)
+        np.testing.assert_array_equal(vectors[2], np.zeros(2, dtype=np.float32))
+
+    def test_ranker_excludes_query_and_orders_same_scene_first(self):
+        images = [
+            {"id": "scene/1.ppm", "scene_id": "scene"},
+            {"id": "scene/2.ppm", "scene_id": "scene"},
+            {"id": "other/1.ppm", "scene_id": "other"},
+        ]
+        vectors = np.array([[1.0, 0.0], [0.9, 0.1], [0.0, 1.0]], dtype=np.float32)
+
+        metrics, queries = _rank_bovw(images, vectors)
+
+        self.assertEqual(queries[0]["ranked"][0]["image_id"], "scene/2.ppm")
+        self.assertNotIn("scene/1.ppm", [item["image_id"] for item in queries[0]["ranked"]])
+        self.assertEqual(metrics["top1_accuracy"], 1.0)
+
+    def test_part2_baseline_matches_each_unordered_pair_once(self):
+        images = [
+            {"id": "scene/1.ppm", "scene_id": "scene", "descriptors": np.zeros((2, 2))},
+            {"id": "scene/2.ppm", "scene_id": "scene", "descriptors": np.ones((2, 2))},
+            {"id": "other/1.ppm", "scene_id": "other", "descriptors": np.full((2, 2), 2)},
+        ]
+
+        with patch("part3_bovw.retrieval.match", return_value=[]) as matcher:
+            _run_part2_baseline(images, 0.75)
+
+        self.assertEqual(matcher.call_count, 3)
 
 
 if __name__ == "__main__":
