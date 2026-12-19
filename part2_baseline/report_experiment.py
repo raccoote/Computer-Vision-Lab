@@ -192,43 +192,6 @@ def save_figure(fig, path):
     plt.close(fig)
 
 
-def figure_matrix(counts, path):
-    fig, ax = plt.subplots(figsize=(9.5, 8.2), layout="constrained")
-    shown = np.array(counts, dtype=float)
-    np.fill_diagonal(shown, np.nan)
-    picture = ax.imshow(np.log10(shown + 1), cmap="magma", interpolation="nearest")
-    centres = np.arange(len(SELECTED_SCENES)) * 6 + 2.5
-    ax.set_xticks(centres, SELECTED_SCENES, rotation=90, fontsize=8)
-    ax.set_yticks(centres, SELECTED_SCENES, fontsize=8)
-    ax.grid(False)
-    for edge in (ax.axhline, ax.axvline):
-        edge(89.5, color="white", lw=1, ls="--")
-    ticks = [0, 3, 10, 30, 100, 300]
-    bar = fig.colorbar(picture, ax=ax, shrink=0.8, label="Number of matches (log scale)")
-    bar.set_ticks(np.log10(np.array(ticks) + 1), labels=ticks)
-    save_figure(fig, path)
-
-
-def figure_similarity_and_ratio(similarity_rows, ratio_rows, path):
-    fig, (left, right) = plt.subplots(1, 2, figsize=(14, 4.4), layout="constrained",
-                                      width_ratios=(1.5, 1))
-    x = np.arange(len(similarity_rows))
-    for offset, group, color in ((-0.19, "illumination", ORANGE), (0.19, "viewpoint", BLUE)):
-        bars = left.bar(x + offset, [row[group] for row in similarity_rows], 0.36,
-                        color=color, label=group.capitalize())
-        left.bar_label(bars, fmt="%.2f", padding=2, color=INK)
-        right.plot([row["ratio"] for row in ratio_rows], [row[group] for row in ratio_rows],
-                   "o-", color=color, label=group.capitalize())
-    left.set_xticks(x, [row["similarity"] for row in similarity_rows])
-    left.set(title="By similarity definition", ylabel="Precision@5", ylim=(0, 1.18))
-    left.grid(False, axis="x")
-    left.legend(ncols=2, loc="upper right")
-    right.set(title="Number of matches, by ratio threshold", xlabel="Ratio threshold",
-              ylabel="Precision@5 (axis from 0.9)", ylim=(0.9, 1.0))
-    right.legend(loc="lower right")
-    save_figure(fig, path)
-
-
 def figure_resampling(rows, curve, path):
     rows = rows[1:]
     fig, (left, right) = plt.subplots(1, 2, figsize=(14, 4.2), layout="constrained")
@@ -331,11 +294,9 @@ def run_report(output_dir=OUTPUT_DIR):
 
     set_style()
     index = {f"{i['scene_id']}/{i['path'].stem}": n for n, i in enumerate(images)}
-    figure_matrix(counts[RATIO], output_dir / "fig5_match_matrix.png")
-    figure_similarity_and_ratio(similarity, ratio, output_dir / "fig6_similarity_ratio.png")
-    figure_resampling(resampling, curve, output_dir / "fig8_resampling.png")
+    figure_resampling(resampling, curve, output_dir / "fig6_resampling.png")
     cases = [("Success", index["v_graffiti/1"], index["v_graffiti/2"]),
              ("Failure 1, same wall missed", index["v_graffiti/1"], index["v_graffiti/6"]),
              ("Failure 2, wrong object", index["v_graffiti/6"], index["v_laptop/3"])]
-    examples = figure_matches(images, cases, output_dir / "fig7_matches.png")
+    examples = figure_matches(images, cases, output_dir / "fig5_matches.png")
     save_csv(output_dir / "examples.csv", examples)

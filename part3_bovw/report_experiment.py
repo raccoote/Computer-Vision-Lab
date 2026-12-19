@@ -4,7 +4,6 @@ Run with `python main.py 3`, after Part 2, which saves the pairwise match counts
 """
 import time
 from concurrent.futures import ProcessPoolExecutor
-from pathlib import Path
 
 import cv2
 import matplotlib.pyplot as plt
@@ -179,28 +178,6 @@ def figure_vocabulary(rows, baseline, path):
     save_figure(fig, path)
 
 
-def figure_tradeoff(rows, reranked, baseline, path):
-    fig, ax = plt.subplots(figsize=(9.5, 5), layout="constrained")
-    ax.plot([r["query_ms"] for r in rows], [r["other_overall"] for r in rows], "o-", color=BLUE,
-            label="Bag of words (label: vocabulary size)")
-    for row in rows:
-        ax.annotate(f"{row['vocabulary']:,}", (row["query_ms"], row["other_overall"]),
-                    xytext=(6, -13), textcoords="offset points", color=MUTED, fontsize=9.5)
-    ax.plot([r["query_ms"] for r in reranked], [r["overall"] for r in reranked], "s-",
-            color=ORANGE, label="Bag of words + matching the top R")
-    for row in reranked:
-        ax.annotate(f"R = {row['depth']}", (row["query_ms"], row["overall"]), xytext=(0, 9),
-                    textcoords="offset points", ha="center", color=MUTED, fontsize=9.5)
-    ax.plot(baseline["query_ms"], baseline["overall"], "D", color=INK, ms=9,
-            label="Part 2: matching every pair")
-    ax.set_xscale("log")
-    ax.set_xticks([1, 10, 100, 1000], ["1", "10", "100", "1,000"])
-    ax.set(xlabel="Time to rank one query (ms, log scale)", ylabel="Precision@5",
-           ylim=(None, 1.01))
-    ax.legend(loc="lower right")
-    save_figure(fig, path)
-
-
 def figure_rankings(images, query, rankings, path):
     "Top five of several methods for one query; `rankings` maps label to scores."
     fig, axes = plt.subplots(len(rankings), TOP_N + 1, figsize=(16, 2.7 * len(rankings)),
@@ -293,11 +270,10 @@ def run_report(output_dir=OUTPUT_DIR):
     save_csv(output_dir / "per_scene.csv", per_scene)
 
     set_style()
-    figure_words(images, working_centres, output_dir / "fig9_words.png")
-    figure_vocabulary(rows, baseline, output_dir / "fig10_vocabulary.png")
-    figure_tradeoff(rows, reranked, baseline, output_dir / "fig11_tradeoff.png")
+    figure_words(images, working_centres, output_dir / "fig7_words.png")
+    figure_vocabulary(rows, baseline, output_dir / "fig8_vocabulary.png")
     # The query on which the two methods disagree most in favour of matching.
     query = int(np.argmax(by_matching - by_words))
     figure_rankings(images, query, {
         "Part 2: matching": counts, f"Bag of {size:,} words": scores,
-        "Words + matching top 40": rerank(scores, counts, 40)}, output_dir / "fig12_rankings.png")
+        "Words + matching top 40": rerank(scores, counts, 40)}, output_dir / "fig9_rankings.png")
