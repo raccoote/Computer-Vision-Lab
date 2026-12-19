@@ -1,3 +1,4 @@
-case,scene,image_a,image_b,matches,correct
-Success,v_graffiti,1,2,243,241
-Failure,v_graffiti,1,6,5,0
+case,image_a,image_b,matches,correct
+Success,v_graffiti/1,v_graffiti/2,243,241
+"Failure 1, same wall missed",v_graffiti/1,v_graffiti/6,5,0
+"Failure 2, wrong object",v_graffiti/6,v_laptop/3,7,0

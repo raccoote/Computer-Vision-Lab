@@ -1,8 +1,7 @@
 """Part 2 study: SIFT matching evaluated by retrieval on 30 HPatches scenes.
 
-Run with `python -m part2_baseline.report_experiment`.
+Run with `python main.py 2`.
 """
-import argparse
 import csv
 from concurrent.futures import ProcessPoolExecutor
 from itertools import combinations
@@ -12,7 +11,6 @@ import cv2
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.collections import LineCollection
-from matplotlib.patches import Rectangle
 from PIL import Image
 
 from part1_image_processing.resampling import (
@@ -21,10 +19,14 @@ from part1_image_processing.resampling import (
     upsample_bilinear,
     upsample_nearest,
 )
-from part2_baseline.dataset import download_hpatches
+from part2_baseline.dataset import (
+    SELECTED_SCENES,
+    download_hpatches,
+    load_scenes,
+    read_gray,
+)
 from part2_baseline.detector import detect
 from part2_baseline.matcher import match, mutual_matches
-from part2_baseline.retrieval import SELECTED_SCENES, _load_hpatches_images
 
 
 MAX_FEATURES = 500
@@ -55,13 +57,7 @@ VARIANTS = {
 
 INK, MUTED, GRID = "#191919", "#666666", "#e4e4e4"
 BLUE, ORANGE = "#257de0", "#f47230"
-
-
-# ---------------------------------------------------------------- measurements
-
-def read_gray(path):
-    with Image.open(path) as source:
-        return np.asarray(source.convert("RGB").convert("L"), dtype=np.uint8)
+GREEN, RED = "#00d24a", "#ff1f1f"  # correct and wrong matches
 
 
 def transform_points(points, matrix):
@@ -70,7 +66,7 @@ def transform_points(points, matrix):
 
 
 def correct_matches(points_a, points_b, matches, a_to_b):
-    """Which matches agree with the known mapping from image a to image b."""
+    "Which matches agree with the known mapping from image a to image b."
     if not matches:
         return np.zeros(0, dtype=bool)
     index_a, index_b = np.array([m[:2] for m in matches]).T
@@ -82,7 +78,7 @@ def precision_per_query(scores, scenes):
     """Fraction of same-scene images in the top five, for every query row.
 
     Ties keep gallery order, which is alphabetical."""
-    scores = np.array(scores, dtype=np.float64)
+    scores = np.array(scores, dtype=float)
     np.fill_diagonal(scores, -np.inf)
     top = np.argsort(-scores, axis=1, kind="stable")[:, :TOP_N]
     return (scenes[top] == scenes[:, None]).mean(axis=1)
@@ -98,21 +94,21 @@ def grouped(values, scenes):
 _descriptors = None
 
 
-def _start_worker(descriptors):
+def start_worker(descriptors):
     global _descriptors
     _descriptors = descriptors
     cv2.setNumThreads(1)
 
 
-def _compare_pair(pair):
+def compare_pair(pair):
     _, _, distance, ratio = mutual_matches(_descriptors[pair[0]], _descriptors[pair[1]])
     accepted = distance[ratio < RATIO]
     return ([int((ratio < r).sum()) for r in RATIO_SWEEP],
             float(accepted.mean()) if len(accepted) else np.inf)
 
 
-def _resampled_query(task):
-    """Match one resampled image against the whole (untouched) gallery."""
+def resampled_query(task):
+    "Match one resampled image against the whole (untouched) gallery."
     index, path, name, source_points = task
     transform, matrix = VARIANTS[name]
     points, descriptors = detect(transform(read_gray(path)), MAX_FEATURES)
@@ -122,7 +118,7 @@ def _resampled_query(task):
     return counts, len(points), int(correct.sum())
 
 
-def _sigma_matches(task):
+def sigma_matches(task):
     index, path, sigma = task
     image = read_gray(path)
     small = downsample_without_filter(image) if sigma == 0 else downsample(image, sigma)
@@ -130,7 +126,7 @@ def _sigma_matches(task):
 
 
 def scene_mapping(image_a, image_b):
-    """Ground-truth homography between two images of one HPatches scene."""
+    "Ground-truth homography between two images of one HPatches scene."
     def from_first(image):
         number = image["path"].stem
         return (np.eye(3) if number == "1"
@@ -144,7 +140,7 @@ def compare_all(pool, images):
     distance = np.full((size, size), np.inf)
     pairs = list(combinations(range(size), 2))
     for (a, b), (pair_counts, mean_distance) in zip(
-            pairs, pool.map(_compare_pair, pairs, chunksize=64)):
+            pairs, pool.map(compare_pair, pairs, chunksize=64)):
         for r, value in zip(RATIO_SWEEP, pair_counts):
             counts[r][a, b] = counts[r][b, a] = value
         distance[a, b] = distance[b, a] = mean_distance
@@ -166,24 +162,21 @@ def resampling_study(pool, images, scenes, baseline_counts):
              **grouped(precision_per_query(baseline_counts, scenes), scenes)}]
     for name in VARIANTS:
         tasks = [(i, paths[i], name, images[i]["points"]) for i in range(len(images))]
-        counts, keypoints, correct = zip(*pool.map(_resampled_query, tasks))
+        counts, keypoints, correct = zip(*pool.map(resampled_query, tasks))
         counts = np.array(counts)
         to_source = np.diag(counts)
         rows.append({"query": name, "keypoints": float(np.mean(keypoints)),
                      "matches_to_original": float(to_source.mean()),
                      "correct_percent": 100 * sum(correct) / int(to_source.sum()),
                      **grouped(precision_per_query(counts, scenes), scenes)})
-        print(rows[-1], flush=True)
     curve = []
     for sigma in map(float, SIGMA_SWEEP):
-        values = list(pool.map(_sigma_matches, [(i, p, sigma) for i, p in enumerate(paths)]))
+        values = list(pool.map(sigma_matches, [(i, p, sigma) for i, p in enumerate(paths)]))
         curve.append({"sigma": sigma, "matches_to_original": float(np.mean(values))})
     return rows, curve
 
 
-# ---------------------------------------------------------------- figures
-
-def _style():
+def set_style():
     plt.rcParams.update({
         "font.size": 11, "axes.titlesize": 12, "axes.titlelocation": "left",
         "text.color": INK, "axes.labelcolor": MUTED, "axes.edgecolor": "#bbbbbb",
@@ -194,7 +187,7 @@ def _style():
     })
 
 
-def _save(fig, path):
+def save_figure(fig, path):
     fig.savefig(path, dpi=130, bbox_inches="tight")
     plt.close(fig)
 
@@ -213,7 +206,7 @@ def figure_matrix(counts, path):
     ticks = [0, 3, 10, 30, 100, 300]
     bar = fig.colorbar(picture, ax=ax, shrink=0.8, label="Number of matches (log scale)")
     bar.set_ticks(np.log10(np.array(ticks) + 1), labels=ticks)
-    _save(fig, path)
+    save_figure(fig, path)
 
 
 def figure_similarity_and_ratio(similarity_rows, ratio_rows, path):
@@ -233,27 +226,7 @@ def figure_similarity_and_ratio(similarity_rows, ratio_rows, path):
     right.set(title="Number of matches, by ratio threshold", xlabel="Ratio threshold",
               ylabel="Precision@5 (axis from 0.9)", ylim=(0.9, 1.0))
     right.legend(loc="lower right")
-    _save(fig, path)
-
-
-def figure_ranking(images, counts, query, path):
-    order = [i for i in np.argsort(-counts[query], kind="stable") if i != query][:TOP_N]
-    fig, axes = plt.subplots(1, TOP_N + 1, figsize=(17, 3.4), layout="constrained")
-    for ax, index in zip(axes, [query, *order]):
-        with Image.open(images[index]["path"]) as source:
-            ax.imshow(source.convert("RGB"))
-        name = f"{images[index]['scene_id']} / {images[index]['path'].stem}"
-        ax.set(xticks=[], yticks=[])
-        ax.grid(False)
-        if index == query:
-            ax.set_title(f"Query\n{name}")
-            continue
-        correct = images[index]["scene_id"] == images[query]["scene_id"]
-        ax.set_title(f"{'✓ correct' if correct else '✗ wrong'}, "
-                     f"{counts[query, index]} matches\n{name}")
-        for spine in ax.spines.values():
-            spine.set(visible=True, color="#0ca30c" if correct else "#d03b3b", linewidth=5)
-    _save(fig, path)
+    save_figure(fig, path)
 
 
 def figure_resampling(rows, curve, path):
@@ -274,7 +247,7 @@ def figure_resampling(rows, curve, path):
                    textcoords="offset points", color=MUTED)
     right.set(title="Downsampling ×2: matches against prefilter σ", ylim=(0, None),
               xlabel="Prefilter σ (pixels)", ylabel="Mean matches to original")
-    _save(fig, path)
+    save_figure(fig, path)
 
 
 def figure_matches(images, cases, path):
@@ -283,11 +256,13 @@ def figure_matches(images, cases, path):
     for ax, (label, a, b) in zip(axes, cases):
         a, b = images[a], images[b]
         matches = match(a["descriptors"], b["descriptors"], RATIO)
-        correct = correct_matches(a["points"], b["points"], matches, scene_mapping(a, b))
+        if a["scene_id"] == b["scene_id"]:
+            correct = correct_matches(a["points"], b["points"], matches, scene_mapping(a, b))
+        else:  # different scenes cannot have a correct match
+            correct = np.zeros(len(matches), dtype=bool)
         pictures = []
         for image in (a, b):
-            with Image.open(image["path"]) as source:
-                pictures.append(source.convert("RGB"))
+            pictures.append(Image.open(image["path"]).convert("RGB"))
         height = max(p.height for p in pictures)
         offset = pictures[0].width + 20
         canvas = Image.new("RGB", (offset + pictures[1].width, height), "white")
@@ -296,38 +271,39 @@ def figure_matches(images, cases, path):
         ax.imshow(canvas)
         lines = np.array([(a["points"][i], b["points"][j] + [offset, 0])
                           for i, j, _ in matches]).reshape(-1, 2, 2)
-        for keep, color in ((correct, "#3fd0ff"), (~correct, ORANGE)):
-            ax.add_collection(LineCollection(lines[keep], colors=color, linewidths=1.1, alpha=0.85))
-            ax.plot(*lines[keep].reshape(-1, 2).T, "o", color=color, ms=3)
-        ax.set_title(f"{label}: {a['scene_id']}, images {a['path'].stem} and {b['path'].stem}. "
-                     f"{len(matches)} matches, {int(correct.sum())} correct (blue), "
-                     f"{int((~correct).sum())} wrong (orange)")
+        # white line under the red ones, because the wall is red too
+        ax.add_collection(LineCollection(lines[~correct], colors="white", linewidths=4))
+        for keep, color, width in ((correct, GREEN, 1.2), (~correct, RED, 2)):
+            ax.add_collection(LineCollection(lines[keep], colors=color, linewidths=width))
+            ax.plot(*lines[keep].reshape(-1, 2).T, "o", color=color, ms=4)
+        ax.set_title(f"{label}: {a['scene_id']} / {a['path'].stem} and "
+                     f"{b['scene_id']} / {b['path'].stem}. "
+                     f"{len(matches)} matches, {int(correct.sum())} correct (green), "
+                     f"{int((~correct).sum())} wrong (red)")
         ax.axis("off")
-        results.append({"case": label, "scene": a["scene_id"], "image_a": a["path"].stem,
-                        "image_b": b["path"].stem, "matches": len(matches),
+        results.append({"case": label, "image_a": f"{a['scene_id']}/{a['path'].stem}",
+                        "image_b": f"{b['scene_id']}/{b['path'].stem}", "matches": len(matches),
                         "correct": int(correct.sum())})
-    _save(fig, path)
+    save_figure(fig, path)
     return results
 
 
-# ---------------------------------------------------------------- report
-
-def _save_csv(path, rows):
+def save_csv(path, rows):
     with path.open("w", newline="", encoding="utf-8") as output:
         writer = csv.DictWriter(output, fieldnames=list(rows[0]))
         writer.writeheader()
         writer.writerows(rows)
 
 
-def run_report(dataset_root="data/hpatches", output_dir=OUTPUT_DIR):
-    output_dir = Path(output_dir)
+def run_report(output_dir=OUTPUT_DIR):
     output_dir.mkdir(parents=True, exist_ok=True)
-    images = _load_hpatches_images(dataset_root, SELECTED_SCENES)
+    download_hpatches()
+    images = load_scenes(SELECTED_SCENES)
     for image in images:
         image["points"], image["descriptors"] = detect(read_gray(image["path"]), MAX_FEATURES)
     scenes = np.array([image["scene_id"] for image in images])
 
-    with ProcessPoolExecutor(WORKERS, initializer=_start_worker,
+    with ProcessPoolExecutor(WORKERS, initializer=start_worker,
                              initargs=([i["descriptors"] for i in images],)) as pool:
         counts, scores = compare_all(pool, images)
         resampling, curve = resampling_study(pool, images, scenes, counts[RATIO])
@@ -346,40 +322,20 @@ def run_report(dataset_root="data/hpatches", output_dir=OUTPUT_DIR):
             "mean_matches_same_scene": float(own[~np.eye(len(own), dtype=bool)].mean()),
             "mean_matches_other_scenes": float(counts[RATIO][np.ix_(inside, ~inside)].mean())})
 
-    _save_csv(output_dir / "similarity.csv", similarity)
-    _save_csv(output_dir / "ratio_sweep.csv", ratio)
-    _save_csv(output_dir / "per_scene.csv", per_scene)
-    _save_csv(output_dir / "resampling.csv", resampling)
-    _save_csv(output_dir / "sigma_matches.csv", curve)
+    save_csv(output_dir / "similarity.csv", similarity)
+    save_csv(output_dir / "ratio_sweep.csv", ratio)
+    save_csv(output_dir / "per_scene.csv", per_scene)
+    save_csv(output_dir / "resampling.csv", resampling)
+    save_csv(output_dir / "sigma_matches.csv", curve)
     np.savetxt(output_dir / "match_counts.csv", counts[RATIO], fmt="%d", delimiter=",")
 
-    _style()
+    set_style()
     index = {f"{i['scene_id']}/{i['path'].stem}": n for n, i in enumerate(images)}
-    figure_matrix(counts[RATIO], output_dir / "fig7_match_matrix.png")
-    figure_similarity_and_ratio(similarity, ratio, output_dir / "fig8_similarity_ratio.png")
-    figure_ranking(images, counts[RATIO], index["v_graffiti/6"], output_dir / "fig10_ranking.png")
-    figure_resampling(resampling, curve, output_dir / "fig11_resampling.png")
+    figure_matrix(counts[RATIO], output_dir / "fig5_match_matrix.png")
+    figure_similarity_and_ratio(similarity, ratio, output_dir / "fig6_similarity_ratio.png")
+    figure_resampling(resampling, curve, output_dir / "fig8_resampling.png")
     cases = [("Success", index["v_graffiti/1"], index["v_graffiti/2"]),
-             ("Failure", index["v_graffiti/1"], index["v_graffiti/6"])]
-    examples = figure_matches(images, cases, output_dir / "fig9_matches.png")
-    _save_csv(output_dir / "examples.csv", examples)
-    return {"similarity": similarity, "ratio": ratio, "resampling": resampling,
-            "curve": curve, "per_scene": per_scene, "examples": examples}
-
-
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("dataset_root", nargs="?", default="data/hpatches")
-    parser.add_argument("--download", action="store_true", help="fetch HPatches (1.3 GB) first")
-    args = parser.parse_args()
-    plt.switch_backend("Agg")
-    root = download_hpatches(args.dataset_root) if args.download else args.dataset_root
-    for title, rows in run_report(root).items():
-        print(f"\n{title}")
-        for row in rows:
-            print("  " + ", ".join(f"{k}={v:.4g}" if isinstance(v, float) else f"{k}={v}"
-                                   for k, v in row.items()))
-
-
-if __name__ == "__main__":
-    main()
+             ("Failure 1, same wall missed", index["v_graffiti/1"], index["v_graffiti/6"]),
+             ("Failure 2, wrong object", index["v_graffiti/6"], index["v_laptop/3"])]
+    examples = figure_matches(images, cases, output_dir / "fig7_matches.png")
+    save_csv(output_dir / "examples.csv", examples)

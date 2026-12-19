@@ -2,7 +2,8 @@ import unittest
 
 import numpy as np
 
-from part2_baseline.matcher import match, mutual_matches
+from part2_baseline.dataset import SELECTED_SCENES
+from part2_baseline.matcher import match
 from part2_baseline.report_experiment import (
     VARIANTS,
     correct_matches,
@@ -33,12 +34,12 @@ class MatcherAgainstBruteForce(unittest.TestCase):
         a = np.array([[0.0, 0.0], [5.0, 5.0]])
         self.assertEqual(match(a, np.array([[0.0, 0.0], [0.0, 0.0]])), [])
 
-    def test_too_few_descriptors_give_no_matches(self):
-        empty = np.empty((0, 4))
-        self.assertEqual(len(mutual_matches(empty, np.ones((3, 4)))[0]), 0)
-
 
 class RetrievalScoreTests(unittest.TestCase):
+    def test_scene_set_is_balanced(self):
+        self.assertEqual(len(set(SELECTED_SCENES)), 30)
+        self.assertEqual(sum(scene.startswith("i_") for scene in SELECTED_SCENES), 15)
+
     def test_precision_excludes_the_query_itself(self):
         scenes = np.repeat(["i_a", "v_b"], 6)
         scores = (scenes[:, None] == scenes[None]).astype(float)

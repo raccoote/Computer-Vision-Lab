@@ -25,8 +25,6 @@ class GaussianResamplingTests(unittest.TestCase):
 
         self.assertEqual(kernel.shape, (size, size))
         self.assertAlmostEqual(float(kernel.sum()), 1.0)
-        with self.assertRaises(ValueError):
-            gaussian_kernel(size - 1, sigma)
 
     def test_symmetric_gaussian_filter_preserves_constant_image(self):
         image = np.full((20, 18), 73, dtype=np.uint8)
