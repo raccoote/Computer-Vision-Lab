@@ -34,13 +34,9 @@ def aliasing_experiment(image_name, sigma):
 
 def interpolation_experiment(image_name, sigma=1.0):
 
-    # Load original image
     img = load_image(f"data/images/{image_name}")
-
-    # Downsample by a factor of 2
     small = downsample(img, sigma=sigma)
 
-    # Upsample using both interpolation methods
     nearest = upsample_nearest(small)
     bilinear = upsample_bilinear(small)
 
@@ -54,8 +50,6 @@ def interpolation_experiment(image_name, sigma=1.0):
     psnr_nearest = calculate_psnr(img, nearest)
     psnr_bilinear = calculate_psnr(img, bilinear)
 
-    print(f"Nearest-neighbour PSNR: {psnr_nearest:.2f} dB")
-    print(f"Bilinear PSNR: {psnr_bilinear:.2f} dB")
 
     # Calculate pixel-wise error maps
     error_nearest = np.abs(

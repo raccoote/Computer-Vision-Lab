@@ -3,3 +3,4 @@ scipy
 matplotlib
 pillow
 scikit-image
+opencv-python-headless
